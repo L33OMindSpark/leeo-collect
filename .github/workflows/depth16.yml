@@ -44,8 +44,8 @@ jobs:
           DEPTH: "12"
           DEPTH2: "16"
           GAMES: "50"
-          TARGET_BANNED: "150"
-          TARGET_CLEAN: "300"
+          TARGET_BANNED: "400"
+          TARGET_CLEAN: "800"
           RUN_ID: ${{ github.run_id }}
           PUSH_BRANCH: depth16
           MAX_MINUTES: "330"
