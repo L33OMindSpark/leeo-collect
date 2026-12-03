@@ -23,7 +23,7 @@ const seenFile = DIR + '/seen.txt', seen = new Set(fs.existsSync(seenFile) ? fs.
 const prior = fs.readdirSync(DIR).filter(f => /^results-.*\.json$/.test(f)).flatMap(f => JSON.parse(fs.readFileSync(DIR + '/' + f, 'utf8')))
 const count = l => prior.filter(r => r.label === l).length + results.filter(r => r.label === l).length
 const banRatings = prior.filter(r => r.label === 'banned').map(r => r.rating)
-const results = [], newSeen = []
+const results = [], newSeen = [], joinedMap = new Map()
 const mark = u => { const h = hash(u); if (seen.has(h)) return false; seen.add(h); newSeen.push(h); return true }
 const PUSH = process.env.PUSH_BRANCH, statusFile = DIR + '/status.json', start0 = fs.existsSync(statusFile) ? JSON.parse(fs.readFileSync(statusFile, 'utf8')) : {}
 let lastPush = Date.now()
@@ -77,6 +77,7 @@ async function discover() {
       const u = String(pl.username).toLowerCase(); if (!mark(u)) continue
       const p = await j(`${API}/player/${u}`); await sleep(70); if (!p) continue
       const st = p.status || '', bad = st.startsWith('closed:fair_play')
+      if (p.joined) joinedMap.set(u, p.joined)
       if (bad) banned.push(u); else if (!st.startsWith('closed')) cleanCand.push(u)
       if (tq.length < 300 && (bad || Math.random() < 0.12)) await pushTours(u)
     }
@@ -100,7 +101,7 @@ async function one(u, label) {
   const G = await build(DEPTH); if (G.length < 15) return
   const G2 = DEPTH2 ? await build(DEPTH2) : null
   const rating = med(G.map(x => x.g.my)); if (label === 'banned') banRatings.push(rating)
-  results.push({ id: hash(u), label, rating, speed: G[0].g.speed, n: G.length, v: FP_VERSION, G, ...(G2 ? { G2, depths: [DEPTH, DEPTH2] } : {}) }); save()
+  results.push({ id: hash(u), label, rating, speed: G[0].g.speed, n: G.length, v: FP_VERSION, joined: joinedMap.get(u) || null, G, ...(G2 ? { G2, depths: [DEPTH, DEPTH2] } : {}) }); save()
   console.log(`#${results.length} ${label} rating ${rating} games ${G.length}`)
 }
 
