@@ -38,7 +38,7 @@ h1 b{font-weight:800;letter-spacing:.06em}
 <body>
 <main>
 <header>
-  <div><h1><b>LEEO</b> Collection</h1><div class="sub">Fair-play research data, collected on GitHub</div></div>
+  <div><h1><b>LEEO</b> Collection</h1><div class="sub" id="total">Fair-play research data, collected on GitHub</div></div>
   <div class="upd" id="upd">Loading</div>
 </header>
 <div class="grid" id="grid"></div>
@@ -92,6 +92,8 @@ async function load() {
   ])
   drawVal(val)
   drawDepth(depth)
+  const total = st.reduce((a, s) => a + (s ? (s.banned || 0) + (s.clean || 0) : 0), 0)
+  $('#total').textContent = `${total.toLocaleString()} accounts checked so far, across all collections`
   $('#grid').innerHTML = P.map((p, i) => {
     const R = runsByRepo[p.repo || REPO]?.workflow_runs || []
     const s = st[i], mine = R.filter(r => r.name === p.wf), live = mine.find(r => r.status !== 'completed'), finished = mine.filter(r => r.status === 'completed')
