@@ -3,13 +3,16 @@
 import fs from 'node:fs'
 import crypto from 'node:crypto'
 import { execSync } from 'node:child_process'
-import { analyzeGame, summarize } from './src/analyze.js'
+import { analyzeGameMulti, summarize } from './src/analyze.js'
 import { makePool } from './lib/uci.mjs'
 import { normGame } from './lib/games.js'
 
 const API = 'https://api.chess.com/pub', UA = { 'User-Agent': 'leeo-collect-research (open source fair-play study; contact via GitHub)' }
 const env = (k, d) => +process.env[k] || d
-const CMD = process.env.STOCKFISH_CMD || 'stockfish', THREADS = env('THREADS', 4), DEPTH = env('DEPTH', 12), DEPTH2 = env('DEPTH2', 0), GAMES = env('GAMES', 100), MONTHS = env('MONTHS', 24)
+const CMD = process.env.STOCKFISH_CMD || 'stockfish', THREADS = env('THREADS', 4), DEPTH = env('DEPTH', 12)
+// DEPTHS (experiment): same games swept through every depth listed in one search per position, cheap since the search only runs once to the deepest depth
+const DEPTHS = (process.env.DEPTHS || String(DEPTH)).split(',').map(Number)
+const GAMES = env('GAMES', 100), MONTHS = env('MONTHS', 24)
 const T_BANNED = env('TARGET_BANNED', 600), T_CLEAN = env('TARGET_CLEAN', 1500), DISC_MIN = env('DISCOVERY_MINUTES', 40), TOTAL_MIN = env('MAX_MINUTES', 330)
 const DIR = process.env.DATA_DIR || 'data', RUN = process.env.RUN_ID || String(Date.now()), START = Date.now(), left = () => TOTAL_MIN * 60000 - (Date.now() - START)
 const sleep = ms => new Promise(r => setTimeout(r, ms))
@@ -28,7 +31,7 @@ const mark = u => { const h = hash(u); if (seen.has(h)) return false; seen.add(h
 const PUSH = process.env.PUSH_BRANCH, statusFile = DIR + '/status.json', start0 = fs.existsSync(statusFile) ? JSON.parse(fs.readFileSync(statusFile, 'utf8')) : {}
 let lastPush = Date.now()
 // progress for the live page: written on every save, pushed to the data branch every 15 minutes
-const writeStatus = extra => fs.writeFileSync(statusFile, JSON.stringify({ done: false, banned: count('banned'), clean: count('clean'), targets: [T_BANNED, T_CLEAN], depths: DEPTH2 ? [DEPTH, DEPTH2] : [DEPTH], games: GAMES, emptyRuns: start0.emptyRuns || 0, runStarted: new Date(START).toISOString(), updated: new Date().toISOString(), ...extra }))
+const writeStatus = extra => fs.writeFileSync(statusFile, JSON.stringify({ done: false, banned: count('banned'), clean: count('clean'), targets: [T_BANNED, T_CLEAN], depths: DEPTHS, games: GAMES, emptyRuns: start0.emptyRuns || 0, runStarted: new Date(START).toISOString(), updated: new Date().toISOString(), ...extra }))
 const save = () => { fs.writeFileSync(`${DIR}/results-${RUN}.json`, JSON.stringify(results)); if (newSeen.length) { fs.appendFileSync(seenFile, newSeen.join('\n') + '\n'); newSeen.length = 0 }
   writeStatus({ running: true })
   if (PUSH && Date.now() - lastPush > 15 * 60000) { lastPush = Date.now(); try { execSync(`git -C ${DIR} add -A && git -C ${DIR} -c user.name=collect-bot -c user.email=collect-bot@users.noreply.github.com commit -q -m progress && git -C ${DIR} push -q origin HEAD:${PUSH}`, { stdio: 'ignore' }) } catch {} } }
@@ -93,15 +96,19 @@ async function one(u, label) {
   // clean players must match the banned ones' rating range, so rating differences cannot fake a signal
   if (label === 'clean' && banRatings.length >= 5 && (rate < pct(banRatings, 0.1) - 150 || rate > pct(banRatings, 0.9) + 150)) return
   let lastProg = 0
-  // DEPTH2 (experiment): the same games analysed again at a second depth, stored as G2 for comparison
-  const build = async depth => { const rows = []
-    for (let i = 0; i < games.length; i++) { if (left() < 8 * 60000) break; const g = games[i]; try { const a = await analyzeGame(g, pool, depth); if (a) rows.push({ g, s: summarize(g, a) }) } catch {}
-      if (Date.now() - lastProg > 4000) { lastProg = Date.now(); writeStatus({ running: true, current: { user: hash(u), done: i + 1, total: games.length } }) } }
-    return rows.filter(r => r.s.fp && r.s.fp.me[0] >= 14).map(r => ({ g: { t: r.g.t, speed: r.g.speed, my: r.g.my, opp: r.g.opp, score: r.g.score, oppName: r.g.oppName ? hash(r.g.oppName.toLowerCase()) : '', mx: r.s.mx, mn: r.s.mn }, me: side(r.s.fp.me), op: side(r.s.fp.op), dr: r.g.my >= 100 && r.g.opp >= 100 ? r.g.my - r.g.opp : null })) }
-  const G = await build(DEPTH); if (G.length < 15) return
-  const G2 = DEPTH2 ? await build(DEPTH2) : null
+  // one search per position to the deepest depth, snapshotting every depth in DEPTHS along the way
+  const byD = Object.fromEntries(DEPTHS.map(d => [d, []]))
+  for (let i = 0; i < games.length; i++) { if (left() < 8 * 60000) break; const g = games[i]
+    try {
+      const a = await analyzeGameMulti(g, pool, DEPTHS)
+      if (a) for (const d of DEPTHS) { const bd = a.byDepth[d], s = summarize(g, { v: 2, d, ev: bd.ev, ev2: bd.ev2, best: bd.best, sans: a.sans, ucis: a.ucis, ph: a.ph, clk: a.clk }); byD[d].push({ g, s }) }
+    } catch {}
+    if (Date.now() - lastProg > 4000) { lastProg = Date.now(); writeStatus({ running: true, current: { user: hash(u), done: i + 1, total: games.length } }) } }
+  const shape = rows => rows.filter(r => r.s.fp && r.s.fp.me[0] >= 14).map(r => ({ g: { t: r.g.t, speed: r.g.speed, my: r.g.my, opp: r.g.opp, score: r.g.score, oppName: r.g.oppName ? hash(r.g.oppName.toLowerCase()) : '', mx: r.s.mx, mn: r.s.mn }, me: side(r.s.fp.me), op: side(r.s.fp.op), dr: r.g.my >= 100 && r.g.opp >= 100 ? r.g.my - r.g.opp : null }))
+  const Gs = Object.fromEntries(DEPTHS.map(d => [d, shape(byD[d])])), G = Gs[DEPTHS[0]]
+  if (G.length < 15) return
   const rating = med(G.map(x => x.g.my)); if (label === 'banned') banRatings.push(rating)
-  results.push({ id: hash(u), label, rating, speed: G[0].g.speed, n: G.length, v: FP_VERSION, joined: joinedMap.get(u) || null, G, ...(G2 ? { G2, depths: [DEPTH, DEPTH2] } : {}) }); save()
+  results.push({ id: hash(u), label, rating, speed: G[0].g.speed, n: G.length, v: FP_VERSION, joined: joinedMap.get(u) || null, G, ...(DEPTHS.length > 1 ? { Gs, depths: DEPTHS } : {}) }); save()
   console.log(`#${results.length} ${label} rating ${rating} games ${G.length}`)
 }
 

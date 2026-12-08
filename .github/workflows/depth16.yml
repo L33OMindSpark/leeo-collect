@@ -1,7 +1,7 @@
 # Depth experiment: the same games analysed at depth 12 and depth 16, to see whether a deeper reference engine separates cheaters better.
 # Chained collection: each job runs about 5.5 hours, saves its numbers to the `data` branch, then starts the next one,
 # until the targets are reached, a STOP file appears on the data branch, or two runs in a row find nothing new.
-name: Depth experiment 16
+name: Depth experiment 16 (retired, use Depth sweep)
 
 on:
   workflow_dispatch:
@@ -54,13 +54,4 @@ jobs:
         if: always() && env.stop != '1'
         run: |
           cd data && git add -A && { git commit -q -m "run ${{ github.run_id }}" && git push -q origin HEAD:depth16 || true; }
-      - name: Start the next run
-        if: always() && env.stop != '1' && steps.collect.outcome == 'success'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-          WF: ${{ github.workflow }}
-        run: |
-          S=data/status.json
-          if [ -f "$S" ] && { grep -q '"done":true' "$S" || node -e 'process.exit(JSON.parse(require("fs").readFileSync("data/status.json","utf8")).emptyRuns>=2?0:1)'; }; then echo "finished, not continuing"; cat "$S"; [ -n "$NTFY_TOPIC" ] && curl -s -d "$WF finished: $(cat $S)" "https://ntfy.sh/$NTFY_TOPIC" >/dev/null || true; exit 0; fi
-          gh workflow run depth16.yml -R "$GITHUB_REPOSITORY"
+      # retired: superseded by depthsweep.yml, which puts every depth on the same accounts. No longer self-restarts.

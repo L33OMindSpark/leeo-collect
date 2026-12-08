@@ -39,12 +39,13 @@ export class Engine {
   }
   terminate() { this.t.terminate() }
   // Resolves { lines: [{mpv, depth, cp, mate, pv:[uci]}] } with scores from White's point of view.
-  search(fen, depth, multipv = 1, onInfo, skip) {
+  // checkpoints (optional): depths to snapshot along the way, so one search to the deepest depth also yields every shallower depth's eval for free - resolves { byDepth: { [depth]: lines } } instead.
+  search(fen, depth, multipv = 1, onInfo, skip, checkpoints) {
     const run = () => new Promise(res => {
       if (skip && skip()) return res(null)
       this.busy = true
       const sign = fen.split(' ')[1] === 'b' ? -1 : 1
-      const lines = {}
+      const lines = {}, byDepth = {}
       this.on = l => {
         if (l.startsWith('info') && / pv /.test(l) && / score /.test(l)) {
           const g = re => re.exec(l)
@@ -56,10 +57,11 @@ export class Engine {
             cp: sc[1] === 'cp' ? v : (v > 0 ? 1 : -1) * (10000 - Math.abs(+sc[2])),
             mate: sc[1] === 'mate' ? v : null, pv: l.split(' pv ')[1].trim().split(' '),
           }
+          if (checkpoints && checkpoints.includes(+d[1]) && !byDepth[+d[1]]) byDepth[+d[1]] = Object.values(lines)
           if (onInfo) onInfo(Object.values(lines))
         } else if (l.startsWith('bestmove')) {
           this.on = null; this.busy = false
-          res({ lines: Object.values(lines) })
+          if (checkpoints) { if (!byDepth[depth]) byDepth[depth] = Object.values(lines); res({ byDepth }) } else res({ lines: Object.values(lines) })
         }
       }
       this.send('setoption name MultiPV value ' + multipv)
@@ -83,10 +85,14 @@ export class Pool {
   eval(fen, depth, mpv = 1) {
     return new Promise(res => { this.q.push({ fen, depth, mpv, res }); this.pump() })
   }
+  // One search to max(depths), snapshotting every depth along the way. Resolves { byDepth: { [depth]: lines } }.
+  evalMulti(fen, depths, mpv = 1) {
+    return new Promise(res => { this.q.push({ fen, depth: Math.max(...depths), mpv, res, checkpoints: depths }); this.pump() })
+  }
   pump() {
     while (this.free.length && this.q.length) {
       const e = this.free.pop(), j = this.q.shift()
-      e.search(j.fen, j.depth, j.mpv).then(r => { this.free.push(e); j.res(r); this.pump() })
+      e.search(j.fen, j.depth, j.mpv, undefined, undefined, j.checkpoints).then(r => { this.free.push(e); j.res(r); this.pump() })
     }
   }
   clear() { this.q.forEach(j => j.res(null)); this.q = [] }

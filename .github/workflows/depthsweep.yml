@@ -1,0 +1,67 @@
+# Depth experiment: one shared pool of accounts, the same games swept through depths 12/14/16/18/20 in a single
+# search per position (cheap, since the search only goes to the deepest depth and snapshots the rest along the
+# way) - replaces the old separate depth16/depth20 experiments, which picked different accounts from each other.
+# Chained collection: each job runs about 5.5 hours, saves its numbers to the `data` branch, then starts the next one,
+# until the targets are reached, a STOP file appears on the data branch, or two runs in a row find nothing new.
+name: Depth sweep
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: depthsweep
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Load earlier progress
+        run: |
+          git config user.name collect-bot && git config user.email collect-bot@users.noreply.github.com
+          if git ls-remote --exit-code --heads origin depthsweep >/dev/null 2>&1; then git fetch -q origin depthsweep && git worktree add -q data FETCH_HEAD; else git worktree add -q --orphan -b depthsweep data; fi
+          [ -f data/STOP ] && echo "STOP file found" && echo "stop=1" >> "$GITHUB_ENV" || true
+      - name: Install
+        if: env.stop != '1'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq stockfish
+          npm install --omit=dev --no-audit --no-fund
+      - name: Collect
+        id: collect
+        if: env.stop != '1'
+        timeout-minutes: 340
+        continue-on-error: true
+        env:
+          STOCKFISH_CMD: /usr/games/stockfish
+          THREADS: "4"
+          DEPTHS: "12,14,16,18,20"
+          GAMES: "40"
+          TARGET_BANNED: "400"
+          TARGET_CLEAN: "800"
+          RUN_ID: ${{ github.run_id }}
+          PUSH_BRANCH: depthsweep
+          MAX_MINUTES: "330"
+        run: node collect.mjs
+      - name: Save to data branch
+        if: always() && env.stop != '1'
+        run: |
+          cd data && git add -A && { git commit -q -m "run ${{ github.run_id }}" && git push -q origin HEAD:depthsweep || true; }
+      - name: Start the next run
+        if: always() && env.stop != '1' && steps.collect.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          WF: ${{ github.workflow }}
+        run: |
+          S=data/status.json
+          if [ -f "$S" ] && { grep -q '"done":true' "$S" || node -e 'process.exit(JSON.parse(require("fs").readFileSync("data/status.json","utf8")).emptyRuns>=2?0:1)'; }; then echo "finished, not continuing"; cat "$S"; [ -n "$NTFY_TOPIC" ] && curl -s -d "$WF finished: $(cat $S)" "https://ntfy.sh/$NTFY_TOPIC" >/dev/null || true; exit 0; fi
+          gh workflow run depthsweep.yml -R "$GITHUB_REPOSITORY"

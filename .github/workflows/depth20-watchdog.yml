@@ -1,10 +1,8 @@
 # Safety net: Depth experiment 20 can die mid-run (timeout kill) without chaining itself.
 # Every 10 minutes, restart it if it's not running and hasn't reached its targets.
-name: Depth20 watchdog
+name: Depth20 watchdog (retired, use Depth sweep watchdog)
 
 on:
-  schedule:
-    - cron: '*/10 * * * *'
   workflow_dispatch:
 
 permissions:

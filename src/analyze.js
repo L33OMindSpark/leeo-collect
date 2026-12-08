@@ -53,6 +53,33 @@ export async function analyzeGame(g, pool, depth, tick, skip) {
   return { v: 2, d: depth, ev, ev2, best, sans: p.sans.join(' '), ucis: p.ucis.join(' '), ph: p.ph, clk: p.clk }
 }
 
+// Same as analyzeGame, but evaluates every position once to the deepest depth and snapshots every shallower
+// depth along the way (Pool.evalMulti) - a depth sweep costs about what the deepest depth alone would.
+// Returns { depths, byDepth: { [depth]: { ev, ev2, best } }, sans, ucis, ph, clk }.
+export async function analyzeGameMulti(g, pool, depths, tick, skip) {
+  const p = parseGame(g)
+  if (!p) return null
+  const byDepth = {}
+  for (const d of depths) byDepth[d] = { ev: new Array(p.fens.length), ev2: new Array(p.fens.length).fill(null), best: new Array(p.fens.length).fill('') }
+  await Promise.all(p.fens.map(async (fen, i) => {
+    const t = terminalEval(fen)
+    if (t !== null) { for (const d of depths) byDepth[d].ev[i] = t; return }
+    const sk = skip ? skip(fen, i) : null
+    if (sk != null) { for (const d of depths) byDepth[d].ev[i] = sk; return }
+    const r = await pool.evalMulti(fen, depths, 2)
+    if (!r) throw new Error('stopped')
+    for (const d of depths) {
+      const lines = r.byDepth[d] || []
+      const l = lines.find(x => x.mpv === 1) || lines[0]
+      byDepth[d].ev[i] = l ? l.cp : 0
+      const l2 = lines.find(x => x.mpv === 2); byDepth[d].ev2[i] = l2 ? l2.cp : null
+      byDepth[d].best[i] = l ? l.pv[0] : ''
+    }
+    tick && tick(i, byDepth[depths[depths.length - 1]].ev[i], p.fens.length)
+  }))
+  return { v: 1, depths, byDepth, sans: p.sans.join(' '), ucis: p.ucis.join(' '), ph: p.ph, clk: p.clk }
+}
+
 export const CLASS = [['blunder', T.bl], ['mistake', T.ms], ['inaccuracy', T.ia]]
 
 const bal = fen => { let s = 0; for (const ch of fen.split(' ')[0]) { const v = VAL[ch.toLowerCase()]; if (v) s += ch === ch.toLowerCase() ? -v : v } return s }

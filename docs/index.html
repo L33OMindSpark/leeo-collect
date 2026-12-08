@@ -10,14 +10,17 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 main{max-width:1040px;margin:0 auto;padding:40px 16px 64px}
-header{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:28px}
+header{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:16px}
 h1{margin:0;font-size:30px;letter-spacing:-.02em;color:var(--blue)}
 h1 b{font-weight:800;letter-spacing:.06em}
 .sub{color:var(--mute);margin-top:4px}
 .upd{color:var(--mute);font-size:13px}
+select#nav{width:100%;font-size:16px;font-weight:600;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:20px;-webkit-appearance:none;appearance:none}
+.section{display:none}
+.section.active{display:block;animation:rise .4s ease both}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px;animation:rise .5s ease both}
-.card:nth-child(2){animation-delay:.08s}.card:nth-child(3){animation-delay:.16s}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px;margin-top:16px;animation:rise .5s ease both}
+.grid .card{margin-top:0}
 @keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
 .name{font-weight:700;font-size:17px;color:var(--blue)}
@@ -33,6 +36,13 @@ h1 b{font-weight:800;letter-spacing:.06em}
 .meta div{font-size:12px;color:var(--mute)}.meta b{display:block;font-size:15px;color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
 .note{margin-top:22px;color:var(--mute);font-size:13px}
 .err{color:var(--warn)}
+.pie-wrap{display:flex;gap:20px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.pie{width:140px;height:140px;border-radius:50%;flex:none}
+.legend{flex:1;min-width:160px;display:grid;gap:6px}
+.legend div{display:flex;align-items:center;gap:8px;font-size:13px}
+.legend i{width:10px;height:10px;border-radius:3px;flex:none}
+.legend b{font-variant-numeric:tabular-nums}
+.best{color:var(--ok)}
 </style>
 </head>
 <body>
@@ -41,36 +51,57 @@ h1 b{font-weight:800;letter-spacing:.06em}
   <div><h1><b>LEEO</b> Collection</h1><div class="sub" id="total">Fair-play research data, collected on GitHub</div></div>
   <div class="upd" id="upd">Loading</div>
 </header>
-<div class="grid" id="grid"></div>
-<div class="card" id="valcard" style="margin-top:16px"></div>
-<div class="card" id="depthcard" style="margin-top:16px"></div>
+<select id="nav">
+  <option value="collections">Collections</option>
+  <option value="detection">Detection check</option>
+  <option value="depth">Depth comparison</option>
+</select>
+<div class="section active" id="sec-collections"><div class="grid" id="grid"></div></div>
+<div class="section" id="sec-detection"><div class="card" id="valcard"></div></div>
+<div class="section" id="sec-depth"><div class="card" id="depthcard"></div></div>
 <p class="note">Numbers only, no names. Progress is saved every 15 minutes and the page refreshes every minute. GitHub caches saved files for a few minutes, so the counts can lag a little.</p>
 </main>
 <script>
 const REPO = 'L33OMindSpark/leeo-collect'
 const P = [
   { id: 'data', wf: 'Collect', name: 'Main collection', what: 'Banned and ordinary accounts, up to 100 recent games each' },
-  { id: 'depth16', wf: 'Depth experiment 16', name: 'Depth 16 test', what: 'Same games at depth 12 and depth 16' },
-  { id: 'depth20', wf: 'Depth experiment 20', name: 'Depth 20 test', what: 'Same games at depth 12 and depth 20' }
+  { id: 'depthsweep', wf: 'Depth sweep', name: 'Depth sweep', what: 'Same games at depths 12, 14, 16, 18 and 20 - one shared pool of accounts' },
+  { id: 'depth16', wf: 'Depth experiment 16 (retired, use Depth sweep)', name: 'Depth 16 test (retired)', what: 'Older test, kept for history: depth 12 vs depth 16, its own separate accounts' },
+  { id: 'depth20', wf: 'Depth experiment 20 (retired, use Depth sweep)', name: 'Depth 20 test (retired)', what: 'Older test, kept for history: depth 12 vs depth 20, its own separate accounts' },
 ]
 const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 const ago = t => { const m = Math.round((Date.now() - new Date(t)) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 2880 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago' }
 const hrs = h => { if (!isFinite(h) || h < 0) return 'unknown'; if (h < 1) return Math.round(h * 60) + ' min'; if (h < 48) return h.toFixed(1) + ' h'; return (h / 24).toFixed(1) + ' days' }
 async function get(u) { try { const r = await fetch(u, { cache: 'no-store' }); return r.ok ? r.json() : null } catch { return null } }
 
+const COLORS = ['#1f5fe0', '#4cc38a', '#e0a64a', '#c0392b', '#9b59b6', '#16a0b0']
 const LEVELS = ['Looks clean', 'Worth watching', 'Elevated', 'Strong signals']
 function drawDepth(d, st) {
   const el = $('#depthcard')
   const row = (label, x, s) => {
     if (!x || !x.n) return `<div class="row"><div class="lab"><span>${label}</span><span>no data yet</span></div></div>`
-    const low = x.n < 30, d2 = x.depths?.[1]
-    const tb = s?.targets?.[0], tc = s?.targets?.[1]
-    const pct = tb && tc ? Math.round(((x.banned + x.clean) / (tb + tc)) * 100) : null
-    return `<div class="row"><div class="lab"><span>${label} (${x.banned} banned, ${x.clean} ordinary${pct != null ? `, ${pct}% of this test's target` : ''})</span><span>depth 12: ${x.aucShallow?.toFixed(2) ?? '-'} vs depth ${d2}: ${x.aucDeep?.toFixed(2) ?? '-'}</span></div>${low ? `<div class="what" style="color:var(--warn);margin-top:2px">Only ${x.n} accounts so far - too few to mean anything yet</div>` : ''}</div>`
+    const pct = s?.targets?.[0] && s?.targets?.[1] ? Math.round(((x.banned + x.clean) / (s.targets[0] + s.targets[1])) * 100) : null
+    const bars = Object.entries(x.aucByDepth || {}).map(([dep, v]) => `<div class="row"><div class="lab"><span>depth ${dep}</span><span>AUC ${v?.toFixed(3) ?? '-'}</span></div><div class="bar"><i style="width:${Math.max(0, (v ?? 0.5) - 0.5) * 200}%"></i></div></div>`).join('')
+    return `<div style="margin-bottom:18px"><div class="lab" style="margin-bottom:10px"><span>${label} (${x.banned} banned, ${x.clean} ordinary${pct != null ? `, ${pct}% of this test's target` : ''})</span></div>${bars}${x.n < 30 ? `<div class="what" style="color:var(--warn);margin-top:2px">Only ${x.n} accounts so far - too few to mean anything yet</div>` : ''}</div>`
+  }
+  // pie: whichever depth best separates banned from ordinary, pulled from the live sweep once it has data, else the older two retired tests merged
+  const byDepth = d?.depthsweep?.n ? d.depthsweep.aucByDepth : { ...(d?.depth16?.aucByDepth || {}), ...(d?.depth20?.aucByDepth || {}) }
+  const entries = Object.entries(byDepth).filter(([, v]) => v != null).sort((a, b) => a[0] - b[0])
+  let pie = '<div class="what">Not enough data yet for a comparison.</div>'
+  if (entries.length) {
+    const best = entries.reduce((a, b) => b[1] > a[1] ? b : a)
+    const total = entries.reduce((a, [, v]) => a + v, 0)
+    let acc = 0
+    const stops = entries.map(([dep, v], i) => { const from = acc / total * 360; acc += v; const to = acc / total * 360; return `${COLORS[i % COLORS.length]} ${from}deg ${to}deg` }).join(',')
+    const legend = entries.map(([dep, v], i) => `<div><i style="background:${COLORS[i % COLORS.length]}"></i>depth ${dep}: <b class="${dep === best[0] ? 'best' : ''}">${v.toFixed(3)}</b>${dep === best[0] ? ' (best)' : ''}</div>`).join('')
+    pie = `<div class="pie-wrap"><div class="pie" style="background:conic-gradient(${stops})"></div><div class="legend">${legend}</div></div>`
   }
   el.innerHTML = `<div class="top"><span class="name">Does more depth actually catch more?</span></div>
-    <div class="what">Same games, scored by the real model at depth 12 and at the deeper level, on accounts both tests have fully collected. Depth 20 is slower per account, so fewer accounts there is expected, not behind - compare by % of each test's own target, not raw counts.</div>
-    ${row('Depth 16 test', d?.depth16, st?.[1])}${row('Depth 20 test', d?.depth20, st?.[2])}`
+    <div class="what">Same games, scored by the real model at every depth listed, on accounts the test has fully collected. Depth sweep puts every depth on the same accounts - compare it by % of its own target, not raw counts, since deeper analysis is slower per account.</div>
+    ${row('Depth sweep (12/14/16/18/20, same accounts)', d?.depthsweep, st?.depthsweep)}
+    ${row('Depth 16 test (retired)', d?.depth16, st?.depth16)}${row('Depth 20 test (retired)', d?.depth20, st?.depth20)}
+    <div class="top" style="margin-top:4px"><span class="name" style="font-size:14px">Which depth detects best</span></div>
+    ${pie}`
 }
 function drawVal(v) {
   const el = $('#valcard')
@@ -92,8 +123,9 @@ async function load() {
     get(`depth-compare.json?t=${Date.now()}`),
     ...P.map(p => get(`https://raw.githubusercontent.com/${p.repo || REPO}/${p.id}/status.json?t=${Date.now()}`)),
   ])
+  const stByP = Object.fromEntries(P.map((p, i) => [p.id, st[i]]))
   drawVal(val)
-  drawDepth(depth)
+  drawDepth(depth, stByP)
   const total = st.reduce((a, s) => a + (s ? (s.banned || 0) + (s.clean || 0) : 0), 0)
   $('#total').textContent = `${total.toLocaleString()} accounts checked so far, across all collections`
   $('#grid').innerHTML = P.map((p, i) => {
@@ -105,7 +137,7 @@ async function load() {
     const left = Math.max(0, tb - b) + Math.max(0, tc - c), rate = hrsDone > 0 ? (b + c) / hrsDone : 0
     const bar = (v, t) => (t ? Math.min(100, (v / t) * 100) : 0)
     return `<div class="card"><div class="top"><span class="name">${esc(p.name)}</span><span class="pill ${state[1]}">${state[0]}</span></div>
-      <div class="what">${esc(p.what)}${s?.depths?.length > 1 ? `. Depths ${s.depths.join(' and ')}` : ''}</div>
+      <div class="what">${esc(p.what)}${s?.depths?.length > 1 ? `. Depths ${s.depths.join(', ')}` : ''}</div>
       <div class="row"><div class="lab"><span>Banned accounts</span><span><b>${b}</b> / ${tb || '?'}</span></div><div class="bar"><i style="width:${bar(b, tb)}%"></i></div></div>
       <div class="row"><div class="lab"><span>Ordinary accounts</span><span><b>${c}</b> / ${tc || '?'}</span></div><div class="bar"><i style="width:${bar(c, tc)}%"></i></div></div>
       <div class="meta"><div>Jobs finished<b>${finished.length}${live ? ' + 1 running' : ''}</b></div><div>Last saved<b>${s?.updated ? ago(s.updated) : '-'}</b></div>
@@ -114,6 +146,7 @@ async function load() {
   $('#upd').textContent = 'Updated ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   if (repos.some(r => !runsByRepo[r])) $('#upd').innerHTML += ' <span class="err">(GitHub limit reached, retrying)</span>'
 }
+$('#nav').addEventListener('change', e => { document.querySelectorAll('.section').forEach(s => s.classList.remove('active')); $('#sec-' + e.target.value).classList.add('active') })
 load(); setInterval(load, 60000)
 </script>
 </body>

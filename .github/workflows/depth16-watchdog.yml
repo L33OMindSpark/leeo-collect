@@ -1,10 +1,8 @@
 # Safety net: Depth experiment 16 can stall out (discovery pool temporarily exhausted) without
 # anyone noticing. Every 10 minutes, restart it if it's not running and hasn't reached its targets.
-name: Depth16 watchdog
+name: Depth16 watchdog (retired, use Depth sweep watchdog)
 
 on:
-  schedule:
-    - cron: '*/10 * * * *'
   workflow_dispatch:
 
 permissions:
