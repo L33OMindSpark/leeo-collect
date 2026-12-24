@@ -63,5 +63,7 @@ jobs:
           WF: ${{ github.workflow }}
         run: |
           S=data/status.json
-          if [ -f "$S" ] && { grep -q '"done":true' "$S" || node -e 'process.exit(JSON.parse(require("fs").readFileSync("data/status.json","utf8")).emptyRuns>=2?0:1)'; }; then echo "finished, not continuing"; cat "$S"; [ -n "$NTFY_TOPIC" ] && curl -s -d "$WF finished: $(cat $S)" "https://ntfy.sh/$NTFY_TOPIC" >/dev/null || true; exit 0; fi
+          if [ -f "$S" ] && grep -q '"done":true' "$S"; then echo "targets reached"; cat "$S"; [ -n "$NTFY_TOPIC" ] && curl -s -d "$WF finished: $(cat $S)" "https://ntfy.sh/$NTFY_TOPIC" >/dev/null || true; exit 0; fi
+          # a dry discovery run (0 new accounts) finishes in well under a minute, so just retry straight away rather than
+          # giving up and waiting on the watchdog cron, which GitHub can delay by hours on a low-traffic repo
           gh workflow run depthsweep.yml -R "$GITHUB_REPOSITORY"
