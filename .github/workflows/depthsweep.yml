@@ -2,7 +2,7 @@
 # search per position (cheap, since the search only goes to the deepest depth and snapshots the rest along the
 # way) - replaces the old separate depth16/depth20 experiments, which picked different accounts from each other.
 # Chained collection: each job runs about 5.5 hours, saves its numbers to the `data` branch, then starts the next one,
-# until the targets are reached, a STOP file appears on the data branch, or two runs in a row find nothing new.
+# until the targets are reached or a STOP file appears on the data branch.
 name: Depth sweep
 
 on:
@@ -64,6 +64,7 @@ jobs:
         run: |
           S=data/status.json
           if [ -f "$S" ] && grep -q '"done":true' "$S"; then echo "targets reached"; cat "$S"; [ -n "$NTFY_TOPIC" ] && curl -s -d "$WF finished: $(cat $S)" "https://ntfy.sh/$NTFY_TOPIC" >/dev/null || true; exit 0; fi
-          # a dry discovery run (0 new accounts) finishes in well under a minute, so just retry straight away rather than
-          # giving up and waiting on the watchdog cron, which GitHub can delay by hours on a low-traffic repo
+          # never give up on a run that found nothing new (the watchdog cron can be hours late), but wait 10 minutes
+          # before the retry, so a dry spell cannot start hundreds of one-minute runs
+          if [ -f "$S" ] && ! grep -q '"emptyRuns":0[,}]' "$S"; then sleep 600; fi
           gh workflow run depthsweep.yml -R "$GITHUB_REPOSITORY"

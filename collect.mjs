@@ -74,10 +74,14 @@ async function discover() {
   for (const cat of ['live_rapid', 'live_blitz', 'live_bullet']) for (const p of (lb[cat] || []).sort(() => Math.random() - 0.5).slice(0, 25)) { await pushTours(p.username.toLowerCase()); await sleep(80) }
   tq.sort(() => Math.random() - 0.5)
   console.log('seed tournaments', tq.length)
-  while (tq.length && Date.now() - START < DISC_MIN * 60000 && banned.length < 250 && cleanCand.length < 800) {
+  // players checked in an earlier run are not looked at again, but their other tournaments still lead to new ones. Without
+  // this, once every leaderboard tournament has been walked, each run ends straight away with nothing found.
+  const known = []
+  const refill = async () => { while (!tq.length && known.length && Date.now() - START < DISC_MIN * 60000) { await pushTours(known.splice(Math.floor(Math.random() * known.length), 1)[0]); await sleep(80) } return tq.length }
+  while (await refill() && Date.now() - START < DISC_MIN * 60000 && banned.length < 250 && cleanCand.length < 800) {
     const t = await j(`${API}/tournament/${tq.shift()}`); if (!t || YOUTH.test(t.name || '')) continue
     for (const pl of t.players || []) {
-      const u = String(pl.username).toLowerCase(); if (!mark(u)) continue
+      const u = String(pl.username).toLowerCase(); if (!mark(u)) { known.push(u); continue }
       const p = await j(`${API}/player/${u}`); await sleep(70); if (!p) continue
       const st = p.status || '', bad = st.startsWith('closed:fair_play')
       if (p.joined) joinedMap.set(u, p.joined)
